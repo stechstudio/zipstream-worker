@@ -16,7 +16,7 @@ It speaks the same hand-off protocol as [zipstream-server](https://github.com/st
 4. The Worker streams the zip, reading each file from its URL as it goes. The visitor sees the full size from the start, so the browser shows real progress.
 5. When the download ends, the Worker POSTs a signed callback, and the package fires `ZipHandoffComplete`.
 
-`cache()` and `saveTo()` work too. Laravel presigns a `PUT` URL, so the Worker never holds your cloud credentials.
+`cache()` and `saveTo()` work too, for zips up to 100 MiB. Laravel presigns a `PUT` URL, so the Worker never holds your cloud credentials.
 
 ## Deploy
 
@@ -95,7 +95,14 @@ $zip->add(File::makeFromDisk('s3', $photo->key, $photo->name)->setFilesize($phot
 
 One difference from zipstream-server: a Worker gets only 30 seconds after its visitor leaves. The Worker gives the cache 15 of those to finish and keeps the rest for the callback. A cache that can't finish in time is dropped, and the callback reports it as failed. So a cache is certain only when the visitor finishes the download.
 
-A target takes one `PUT`, so a cache or save is at most 5 GiB, the most S3 and R2 accept in one upload. laravel-zipstream sets that limit on the targets it signs. A bigger zip isn't cached, though the download goes on, and a bigger save is refused.
+### Caches and saves stop at 100 MiB
+
+Cloudflare cuts off any request body a Worker sends past 100 MiB (104,857,600 bytes), and a target takes the zip in one `PUT`. So the Worker caches or saves a zip only up to 100 MiB, and checks before it writes anything:
+
+- A bigger cache is skipped. The download goes on, and the callback reports the cache as failed.
+- A bigger save is refused with `target_too_large`. laravel-zipstream 5.14 and later then save the zip with PHP.
+
+Downloads have no such limit. Cloudflare can [raise the upload limit](https://developers.cloudflare.com/durable-objects/platform/limits/#outbound-http-request-body-size) on request. A multipart upload, with PHP signing each part, would remove it; it isn't built yet.
 
 ## Limits
 

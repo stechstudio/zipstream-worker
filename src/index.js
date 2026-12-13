@@ -55,9 +55,18 @@ const depthFor = (uploads) => Math.min(4, 5 - uploads);
 
 const failed = (msg) => ({ status: 'failed', error: msg });
 
+// Cloudflare cuts off any request body a Worker sends past 100 MiB, so a
+// bigger zip can't go to a target in one PUT.
+export const MAX_UPLOAD = 100 * 1024 * 1024;
+
+// uploadTooLarge says why a zip of size bytes can't go to target t, or returns null.
+function uploadTooLarge(t, size) {
+  return tooLarge(t, size) ?? (size > MAX_UPLOAD ? `zip is ${size} bytes; a Cloudflare Worker can upload at most ${MAX_UPLOAD}` : null);
+}
+
 // openCache starts the cache copy, or says why there won't be one.
 function openCache(t, size) {
-  const msg = tooLarge(t, size);
+  const msg = uploadTooLarge(t, size);
   return msg ? { result: failed(msg) } : { put: new Put(t, size) };
 }
 
@@ -113,7 +122,7 @@ async function create(request, env) {
 // save writes the zip to list.save and replies once it is there. If the app
 // hangs up first, the Worker stops and nothing appears.
 async function save(list, sz, size, id) {
-  const msg = tooLarge(list.save, size);
+  const msg = uploadTooLarge(list.save, size);
   if (msg) throw new ProtocolError(422, 'target_too_large', msg);
   const start = Date.now();
   const ac = new AbortController();

@@ -209,6 +209,17 @@ describe('GET /zips/{id}', () => {
     expect((await callback()).cache).toEqual({ status: 'failed', error: `zip is ${r.size} bytes; the target allows 10` });
   });
 
+  it("skips a cache over Cloudflare's 100 MiB upload limit", async () => {
+    await putFile('/src/big.bin', new Uint8Array(100 << 20));
+    const r = await created(list({ files: [{ name: 'big.bin', url: src('big.bin') }], cache: { url: `${up()}/put/c.zip` } }));
+    const res = await worker(`/zips/${r.id}`);
+    expect((await res.arrayBuffer()).byteLength).toBe(r.size);
+    const cb = await callback();
+    expect(cb.status).toBe('completed');
+    expect(cb.cache).toEqual({ status: 'failed', error: `zip is ${r.size} bytes; a Cloudflare Worker can upload at most 104857600` });
+    expect((await state()).puts['/put/c.zip']).toBeUndefined();
+  });
+
   it('still serves the visitor when the cache upload is refused', async () => {
     const r = await created(list({ files: [{ name: 'a', data: btoa('abc') }], cache: { url: `${up()}/put/denied.zip?X-Amz-Signature=secret` } }));
     const res = await worker(`/zips/${r.id}`);
@@ -244,6 +255,15 @@ describe('save', () => {
     const res = await post(list({ files: [{ name: 'a', data: btoa('abc') }], save: { url: `${up()}/put/s.zip`, max_size: 10 } }));
     expect(res.status).toBe(422);
     expect((await res.json()).error).toBe('target_too_large');
+  });
+
+  it("refuses a zip over Cloudflare's 100 MiB upload limit before writing anything", async () => {
+    const res = await post(list({ files: [{ name: 'big.bin', url: src('big.bin'), size: 100 << 20 }], save: { url: `${up()}/put/s.zip` } }));
+    expect(res.status).toBe(422);
+    const r = await res.json();
+    expect(r.error).toBe('target_too_large');
+    expect(r.message).toMatch(/^zip is \d+ bytes; a Cloudflare Worker can upload at most 104857600$/);
+    expect((await state()).puts['/put/s.zip']).toBeUndefined();
   });
 
   it('reports a refused upload without its signature', async () => {
