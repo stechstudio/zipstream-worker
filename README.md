@@ -76,7 +76,7 @@ Then check the whole path:
 php artisan zipstream:handoff-check
 ```
 
-The package's [README](https://github.com/stechstudio/laravel-zipstream#hand-off-downloads-to-zipstream-server) covers the rest: events, fallbacks, and what can't be handed off.
+The package's [README](https://github.com/stechstudio/laravel-zipstream#hand-off-the-zip) covers the rest: events, fallbacks, and what can't be handed off.
 
 Version 1.0 read every app from one `ZIPSTREAM_APPS` secret, a JSON object of key to secret. That still works, alongside per-app secrets. If both name the same key, the per-app secret wins.
 
