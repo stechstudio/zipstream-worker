@@ -48,6 +48,11 @@ describe('POST /zips', () => {
     expect(await res.json()).toEqual({ error: 'unknown_key', message: 'no app with key "nobody"' });
   });
 
+  it('takes an app set up with its own secret', async () => {
+    const res = await post(list({ key: 'own', files: [] }), { secret: 'own-secret' });
+    expect(res.status, await res.clone().text()).toBe(201);
+  });
+
   it('refuses a bad signature', async () => {
     const res = await post(list({ files: [] }), { sig: 'ff' });
     expect(res.status).toBe(401);

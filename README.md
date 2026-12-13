@@ -44,30 +44,30 @@ You need a Cloudflare account on **Workers Paid** ($5 a month). A big zip takes 
 
     Wrangler prints the Worker's address, such as `https://zipstream-worker.<your-subdomain>.workers.dev`. To serve it from your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
 
-4. Give each app a key and a secret. The Worker reads them from the `ZIPSTREAM_APPS` secret, a JSON object of key to secret:
+4. Add an app. Pick a key for it, made of letters, digits and underscores:
 
     ```sh
-    echo '{"myapp":"'"$(openssl rand -hex 32)"'"}' | npx wrangler secret put ZIPSTREAM_APPS
+    npm run add-app myapp
     ```
 
-    Keep a copy of each secret for the app's environment. To add an app later, put the whole object again with every app in it.
+    This makes a secret, stores it on the Worker as `ZIPSTREAM_APP_myapp`, and prints the lines to put in the app's environment. Run it once for each app. Running it again for the same key replaces that app's secret. To remove an app, run `npx wrangler secret delete ZIPSTREAM_APP_myapp`.
 
 5. Check it answers:
 
     ```sh
     curl https://zipstream-worker.<your-subdomain>.workers.dev/health
-    # {"versions":[1],"build":"worker-1.0.0"}
+    # {"versions":[1],"build":"worker-1.1.0"}
     ```
 
 ## Set up Laravel
 
-Set these in the app's environment:
+Set the lines `add-app` printed in the app's environment:
 
 ```bash
 ZIPSTREAM_HANDOFF_DRIVER=service
 ZIPSTREAM_HANDOFF_URL=https://zipstream-worker.<your-subdomain>.workers.dev
-ZIPSTREAM_HANDOFF_KEY=myapp      # this app's key in ZIPSTREAM_APPS
-ZIPSTREAM_HANDOFF_SECRET=...     # its secret
+ZIPSTREAM_HANDOFF_KEY=myapp
+ZIPSTREAM_HANDOFF_SECRET=...
 ```
 
 Then check the whole path:
@@ -77,6 +77,8 @@ php artisan zipstream:handoff-check
 ```
 
 The package's [README](https://github.com/stechstudio/laravel-zipstream#hand-off-downloads-to-zipstream-server) covers the rest: events, fallbacks, and what can't be handed off.
+
+Version 1.0 read every app from one `ZIPSTREAM_APPS` secret, a JSON object of key to secret. That still works, alongside per-app secrets. If both name the same key, the per-app secret wins.
 
 ## Send file sizes
 

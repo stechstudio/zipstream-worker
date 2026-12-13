@@ -2,6 +2,7 @@
 // v1, the same as zipstream-server in service mode. An app POSTs a signed file
 // list; the visitor GETs the zip, built on the fly from the files' URLs.
 import pkg from '../package.json';
+import { secretFor } from './apps.js';
 import { sendCallback } from './callback.js';
 import { Fanout } from './fanout.js';
 import { ProtocolError, contentDisposition, decode, keyOf, refuse, tooLarge, utf8, verify } from './protocol.js';
@@ -25,21 +26,6 @@ const CALLBACK_MS = 25 * 1000;
 const message = (e) => String(e?.message ?? e);
 const json = (body, status = 200) => Response.json(body, { status });
 const log = (fields) => console.log(JSON.stringify(fields));
-
-// ZIPSTREAM_APPS is a JSON object of app key to secret.
-function apps(env) {
-  let parsed = null;
-  try {
-    parsed = JSON.parse(env.ZIPSTREAM_APPS ?? '');
-  } catch {}
-  const ok =
-    parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every((s) => typeof s === 'string' && s !== '');
-  if (!ok) {
-    log({ error: 'ZIPSTREAM_APPS must be a JSON object of app key to secret' });
-    throw new ProtocolError(500, 'server_error', 'this server has no apps set up');
-  }
-  return parsed;
-}
 
 function newId() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -105,8 +91,7 @@ async function create(request, env) {
   if (body.length > MAX_LIST) throw new ProtocolError(413, 'too_large', 'list over 32 MiB');
   const text = new TextDecoder().decode(body);
   const key = keyOf(text);
-  const secrets = apps(env);
-  const secret = Object.hasOwn(secrets, key) ? secrets[key] : undefined;
+  const secret = secretFor(env, key);
   if (!secret) throw new ProtocolError(401, 'unknown_key', `no app with key ${JSON.stringify(key)}`);
   await verify(secret, request.headers.get('x-zipstream-timestamp'), request.headers.get('x-zipstream-signature'), body);
   const list = decode(text);
@@ -177,8 +162,7 @@ async function download(id, env, ctx) {
   const bytes = /^[0-9a-f]{32}$/.test(id) ? await take(env.TICKETS, id) : null;
   if (!bytes) return new Response('not found or expired\n', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   const { list, sizes: sz, size } = JSON.parse(new TextDecoder().decode(bytes));
-  const secrets = apps(env);
-  const secret = Object.hasOwn(secrets, list.key) ? secrets[list.key] : undefined;
+  const secret = secretFor(env, list.key);
 
   const { readable, writable } = new FixedLengthStream(size);
   const vw = writable.getWriter();

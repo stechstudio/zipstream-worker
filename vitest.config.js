@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
-      miniflare: { bindings: { ZIPSTREAM_APPS: JSON.stringify({ test: 'test-secret' }) } },
+      miniflare: { bindings: { ZIPSTREAM_APPS: JSON.stringify({ test: 'test-secret' }), ZIPSTREAM_APP_own: 'own-secret' } },
     }),
   ],
   test: { globalSetup: ['./test/upstream.js'] },
