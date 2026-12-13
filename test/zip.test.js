@@ -51,6 +51,17 @@ describe('streamZip', () => {
     expect(r.entries.length).toBe(n);
   });
 
+  it('fails a file that stops sending', async () => {
+    // Sends 10 of its 100 bytes, then nothing, and never closes.
+    const body = new ReadableStream({ type: 'bytes', start: (c) => c.enqueue(new Uint8Array(10)) });
+    const out = new Out({ write: async () => {} });
+    const start = Date.now();
+    await expect(streamZip(out, [entry('slow.bin', 100)], new Uint8Array(0), async () => ({ body }), { idle: 50 })).rejects.toThrow(
+      'copy slow.bin: no data for 50 ms',
+    );
+    expect(Date.now() - start).toBeLessThan(2000);
+  });
+
   it('plans Zip64 for an entry over 4 GiB', () => {
     const big = entry('big.bin', 5 * 2 ** 30);
     const { z64, cdOff } = layout([big]);

@@ -201,6 +201,18 @@ export class Out {
 
 const message = (e) => String(e?.message ?? e);
 
+// A source that sends nothing for this long has stalled, and the zip fails.
+export const IDLE_MS = 30_000;
+
+// within rejects with msg if promise hasn't settled in ms.
+export function within(promise, ms, msg) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(msg)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 const READ_MIN = 512 * 1024;
 const READ_BUF = 1 << 20;
 
@@ -242,7 +254,7 @@ class Opener {
 }
 
 // open(i) resolves to { body: ReadableStream } or { data: Uint8Array } or { empty: true }.
-export async function streamZip(out, entries, comment, open, { depth = 4, budget = 16 << 20 } = {}) {
+export async function streamZip(out, entries, comment, open, { depth = 4, budget = 16 << 20, idle = IDLE_MS } = {}) {
   const op = new Opener(entries, open, depth, budget);
   const { offsets, cdOff, cdSize, z64 } = layout(entries);
   const [t, d] = dosDateTime(new Date());
@@ -268,7 +280,7 @@ export async function streamZip(out, entries, comment, open, { depth = 4, budget
           for (;;) {
             let r;
             try {
-              r = await reader.readAtLeast(READ_MIN, new Uint8Array(READ_BUF));
+              r = await within(reader.readAtLeast(READ_MIN, new Uint8Array(READ_BUF)), idle, `no data for ${idle} ms`);
             } catch (err) {
               throw new Error(`copy ${e.label}: ${message(err)}`);
             }

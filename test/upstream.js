@@ -47,6 +47,12 @@ export default async function ({ provide }) {
       return res.end();
     }
     if (p.startsWith('/src/')) {
+      if (p === '/src/hello') return res.end('hello'); // always there, whatever another test resets
+      if (p === '/src/hang') {
+        // Never answers, like a source that stalls before its headers.
+        setTimeout(() => res.destroy(), 3000);
+        return;
+      }
       if (p.startsWith('/src/status/')) {
         res.statusCode = Number(p.split('/')[3]);
         return res.end('nope');
