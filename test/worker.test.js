@@ -18,13 +18,11 @@ async function created(l) {
   return body;
 }
 
-async function callback() {
-  const s = await waitFor(async () => {
-    const st = await state();
-    return st.callbacks.length ? st : null;
-  });
-  expect(s, 'no callback arrived').toBeTruthy();
-  const cb = s.callbacks[0];
+// callback waits for download id's callback. A download from an earlier test
+// can call back late, after the reset, so match on the id.
+async function callback(id) {
+  const cb = await waitFor(async () => (await state()).callbacks.find((c) => JSON.parse(c.body).id === id));
+  expect(cb, `no callback arrived for ${id}`).toBeTruthy();
   const ts = cb.headers['x-zipstream-timestamp'];
   expect(cb.headers['x-zipstream-signature']).toBe(await sign(SECRET, Number(ts), utf8(cb.body)));
   expect(cb.headers['content-type']).toBe('application/json');
@@ -143,7 +141,7 @@ describe('GET /zips/{id}', () => {
       ['empty/', 0],
     ]);
 
-    expect(await callback()).toEqual({ id: r.id, status: 'completed', bytes: r.size, error: null });
+    expect(await callback(r.id)).toEqual({ id: r.id, status: 'completed', bytes: r.size, error: null });
     const again = await worker(`/zips/${r.id}`);
     expect(again.status).toBe(404);
     expect(await again.text()).toBe('not found or expired\n');
@@ -154,14 +152,16 @@ describe('GET /zips/{id}', () => {
     const head = await worker(`/zips/${r.id}`, { method: 'HEAD' });
     expect(head.status).toBe(405);
     expect(head.headers.get('allow')).toBe('GET');
-    expect((await worker(`/zips/${r.id}`)).status).toBe(200);
+    const get = await worker(`/zips/${r.id}`);
+    expect(get.status).toBe(200);
+    await get.arrayBuffer();
   });
 
   it('cuts the download short and reports a source that fails', async () => {
     const r = await created(list({ files: [{ name: 'gone.txt', url: src('status/404'), size: 10 }] }));
     const res = await worker(`/zips/${r.id}`);
     await expect(res.arrayBuffer()).rejects.toThrow();
-    expect(await callback()).toMatchObject({ status: 'failed', error: 'open gone.txt: source returned 404' });
+    expect(await callback(r.id)).toMatchObject({ status: 'failed', error: 'open gone.txt: source returned 404' });
   });
 
   it('reports a visitor who leaves as cancelled', async () => {
@@ -170,7 +170,7 @@ describe('GET /zips/{id}', () => {
     const reader = (await worker(`/zips/${r.id}`)).body.getReader();
     await reader.read();
     await reader.cancel();
-    const cb = await callback();
+    const cb = await callback(r.id);
     expect(cb).toMatchObject({ status: 'cancelled', error: null });
     expect(cb.bytes).toBeGreaterThan(0);
     expect(cb.bytes).toBeLessThan(r.size);
@@ -182,7 +182,7 @@ describe('GET /zips/{id}', () => {
     const reader = (await worker(`/zips/${r.id}`)).body.getReader();
     await reader.read();
     await reader.cancel();
-    const cb = await callback();
+    const cb = await callback(r.id);
     expect(cb).toMatchObject({ status: 'cancelled', cache: { status: 'completed', error: null } });
     const cached = fromB64((await state()).puts['/put/cache.zip'].body);
     expect(cached.length).toBe(r.size);
@@ -198,7 +198,7 @@ describe('GET /zips/{id}', () => {
       }),
     );
     const zip = new Uint8Array(await (await worker(`/zips/${r.id}`)).arrayBuffer());
-    expect(await callback()).toEqual({ id: r.id, status: 'completed', bytes: r.size, error: null, cache: { status: 'completed', error: null } });
+    expect(await callback(r.id)).toEqual({ id: r.id, status: 'completed', bytes: r.size, error: null, cache: { status: 'completed', error: null } });
     const put = (await state()).puts['/put/cache.zip'];
     expect(put.method).toBe('PUT');
     expect(put.length).toBe(String(r.size));
@@ -212,7 +212,7 @@ describe('GET /zips/{id}', () => {
     const r = await created(list({ files: [{ name: 'a', data: btoa('abc') }], cache: { url: `${up()}/put/c.zip`, max_size: 10 } }));
     const res = await worker(`/zips/${r.id}`);
     readZip(new Uint8Array(await res.arrayBuffer()));
-    expect((await callback()).cache).toEqual({ status: 'failed', error: `zip is ${r.size} bytes; the target allows 10` });
+    expect((await callback(r.id)).cache).toEqual({ status: 'failed', error: `zip is ${r.size} bytes; the target allows 10` });
   });
 
   it("skips a cache over Cloudflare's 100 MiB upload limit", async () => {
@@ -220,7 +220,7 @@ describe('GET /zips/{id}', () => {
     const r = await created(list({ files: [{ name: 'big.bin', url: src('big.bin') }], cache: { url: `${up()}/put/c.zip` } }));
     const res = await worker(`/zips/${r.id}`);
     expect((await res.arrayBuffer()).byteLength).toBe(r.size);
-    const cb = await callback();
+    const cb = await callback(r.id);
     expect(cb.status).toBe('completed');
     expect(cb.cache).toEqual({ status: 'failed', error: `zip is ${r.size} bytes; a Cloudflare Worker can upload at most 104857600` });
     expect((await state()).puts['/put/c.zip']).toBeUndefined();
@@ -230,7 +230,7 @@ describe('GET /zips/{id}', () => {
     const r = await created(list({ files: [{ name: 'a', data: btoa('abc') }], cache: { url: `${up()}/put/denied.zip?X-Amz-Signature=secret` } }));
     const res = await worker(`/zips/${r.id}`);
     readZip(new Uint8Array(await res.arrayBuffer()));
-    const cb = await callback();
+    const cb = await callback(r.id);
     expect(cb.status).toBe('completed');
     expect(cb.cache).toEqual({ status: 'failed', error: `upload to ${up()}/put/denied.zip returned 403 Forbidden (AccessDenied)` });
   });
