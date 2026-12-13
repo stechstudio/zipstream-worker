@@ -126,7 +126,8 @@ async function create(request, env) {
 // hangs up first, the Worker stops and nothing appears.
 async function save(list, sz, size, id) {
   const msg = uploadTooLarge(list.save, size);
-  if (msg) throw new ProtocolError(422, 'target_too_large', msg);
+  // size lets the app tell whether it can write the zip itself.
+  if (msg) throw new ProtocolError(422, 'target_too_large', msg, { size });
   const start = Date.now();
   const ac = new AbortController();
   const f = new Fanout({ onStop: (err) => ac.abort(err) });

@@ -7,10 +7,12 @@ const MAX_FIELD = 0xffff;
 const MAX_SKEW = 300;
 
 export class ProtocolError extends Error {
-  constructor(status, code, message) {
+  // extra holds fields added to the reply, such as the zip's size on target_too_large.
+  constructor(status, code, message, extra = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.extra = extra;
   }
 }
 
@@ -19,7 +21,7 @@ const enc = new TextEncoder();
 export const utf8 = (s) => enc.encode(s);
 
 export function refuse(e) {
-  return Response.json({ error: e.code, message: e.message }, { status: e.status });
+  return Response.json({ error: e.code, message: e.message, ...e.extra }, { status: e.status });
 }
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');

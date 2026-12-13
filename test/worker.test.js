@@ -255,7 +255,7 @@ describe('save', () => {
   it('refuses a zip bigger than the target allows', async () => {
     const res = await post(list({ files: [{ name: 'a', data: btoa('abc') }], save: { url: `${up()}/put/s.zip`, max_size: 10 } }));
     expect(res.status).toBe(422);
-    expect((await res.json()).error).toBe('target_too_large');
+    expect(await res.json()).toMatchObject({ error: 'target_too_large', size: 119, message: 'zip is 119 bytes; the target allows 10' });
   });
 
   it("refuses a zip over Cloudflare's 100 MiB upload limit before writing anything", async () => {
@@ -264,6 +264,7 @@ describe('save', () => {
     const r = await res.json();
     expect(r.error).toBe('target_too_large');
     expect(r.message).toMatch(/^zip is \d+ bytes; a Cloudflare Worker can upload at most 104857600$/);
+    expect(r.size).toBeGreaterThan(100 << 20);
     expect((await state()).puts['/put/s.zip']).toBeUndefined();
   });
 
