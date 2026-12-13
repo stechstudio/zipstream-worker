@@ -3,7 +3,6 @@ import { Buffer } from 'node:buffer';
 
 export const VERSION = 1;
 export const MAX_DATA = 1 << 20;
-export const MAX_BODY = 64 << 20;
 const MAX_FIELD = 0xffff;
 const MAX_SKEW = 300;
 

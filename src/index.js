@@ -4,7 +4,7 @@
 import pkg from '../package.json';
 import { sendCallback } from './callback.js';
 import { Fanout } from './fanout.js';
-import { MAX_BODY, ProtocolError, contentDisposition, decode, keyOf, refuse, tooLarge, utf8, verify } from './protocol.js';
+import { ProtocolError, contentDisposition, decode, keyOf, refuse, tooLarge, utf8, verify } from './protocol.js';
 import { open, sizes } from './sources.js';
 import { Put, withoutQuery } from './target.js';
 import { keep, take } from './tickets.js';
@@ -14,6 +14,9 @@ export { Tickets } from './tickets.js';
 
 export const BUILD = `worker-${pkg.version}`;
 const TTL_MS = 5 * 60 * 1000;
+// The protocol allows 64 MiB, but parsing a list over about 40 MiB runs a
+// Worker out of memory. 32 MiB holds 20,000 to 50,000 files with presigned URLs.
+const MAX_LIST = 32 << 20;
 // After its visitor leaves, a Worker has 30 seconds to finish up. A cache gets
 // this long to finish, which leaves time for the callback.
 const CACHE_GRACE_MS = 15 * 1000;
@@ -97,9 +100,9 @@ function withTimeout(p, ms, msg) {
 }
 
 async function create(request, env) {
-  if (Number(request.headers.get('content-length') || 0) > MAX_BODY) throw new ProtocolError(413, 'too_large', 'list over 64 MiB');
+  if (Number(request.headers.get('content-length') || 0) > MAX_LIST) throw new ProtocolError(413, 'too_large', 'list over 32 MiB');
   const body = new Uint8Array(await request.arrayBuffer());
-  if (body.length > MAX_BODY) throw new ProtocolError(413, 'too_large', 'list over 64 MiB');
+  if (body.length > MAX_LIST) throw new ProtocolError(413, 'too_large', 'list over 32 MiB');
   const text = new TextDecoder().decode(body);
   const key = keyOf(text);
   const secrets = apps(env);

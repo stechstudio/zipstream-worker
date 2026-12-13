@@ -59,9 +59,10 @@ describe('POST /zips', () => {
     expect((await res.json()).error).toBe('expired');
   });
 
-  it('refuses a list over 64 MiB before reading it', async () => {
-    const res = await worker('/zips', { method: 'POST', body: 'x', headers: { 'Content-Length': String((64 << 20) + 1) } });
+  it('refuses a list over 32 MiB before reading it', async () => {
+    const res = await worker('/zips', { method: 'POST', body: 'x', headers: { 'Content-Length': String((32 << 20) + 1) } });
     expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'too_large', message: 'list over 32 MiB' });
   });
 
   it('refuses local paths', async () => {

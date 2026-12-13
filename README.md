@@ -107,8 +107,8 @@ Downloads have no such limit. Cloudflare can [raise the upload limit](https://de
 ## Limits
 
 - **Downloads:** no time limit while the visitor stays connected. When Cloudflare updates its runtime, a download in progress gets 20 minutes to finish before it's cut off. On a slow connection, a very large zip can hit that.
-- **Files per zip:** about 100,000. Each file is one request to its URL, and `limits.subrequests` in `wrangler.jsonc` caps the requests a download can make.
-- **Lists:** a download ID lasts 5 minutes and works once. A `HEAD` request doesn't use it up.
+- **Lists:** at most 32 MiB, which holds 20,000 to 50,000 files with presigned URLs, depending on how long the URLs are. A bigger list runs a Worker out of memory, so the Worker refuses it with `too_large`, and PHP streams the zip instead.
+- **Download IDs:** an ID lasts 5 minutes and works once. A `HEAD` request doesn't use it up.
 - **Local files:** the Worker can't read or write local paths. A list that names one is refused with `bad_path`.
 - **Compression:** files are stored as-is. Photos, videos and archives don't compress anyway.
 
