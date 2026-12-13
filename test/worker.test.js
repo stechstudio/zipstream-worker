@@ -87,6 +87,16 @@ describe('POST /zips', () => {
     expect((await res.json()).error).toBe('too_large');
   });
 
+  it('says up front when it will skip the cache', async () => {
+    const r = await created(list({ files: [{ name: 'big.bin', url: src('nowhere'), size: 101 * 1024 * 1024 }], cache: { url: `${up()}/put/c.zip` } }));
+    expect(r.cache).toEqual({ status: 'failed', error: expect.stringMatching(/can upload at most 104857600$/) });
+  });
+
+  it('leaves cache out of the reply when it fits', async () => {
+    const r = await created(list({ files: [{ name: 'small.bin', url: src('nowhere'), size: 5 }], cache: { url: `${up()}/put/c.zip` } }));
+    expect(r.cache).toBeUndefined();
+  });
+
   it('refuses local paths', async () => {
     for (const l of [
       list({ files: [{ name: 'a', path: '/etc/passwd' }] }),

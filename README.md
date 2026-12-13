@@ -56,7 +56,7 @@ You need a Cloudflare account on **Workers Paid** ($5 a month). A big zip takes 
 
     ```sh
     curl https://zipstream-worker.<your-subdomain>.workers.dev/health
-    # {"versions":[1],"build":"worker-1.2.0"}
+    # {"versions":[1],"build":"worker-1.3.0"}
     ```
 
 ## Set up Laravel
@@ -131,7 +131,7 @@ One difference from zipstream-server: a Worker gets only 30 seconds after its vi
 
 Cloudflare cuts off any request body a Worker sends past 100 MiB (104,857,600 bytes), and a target takes the zip in one `PUT`. So the Worker caches or saves a zip only up to 100 MiB, and checks before it writes anything:
 
-- A bigger cache is skipped. The download goes on, and the callback reports the cache as failed.
+- A bigger cache is skipped. The download goes on, and the callback reports the cache as failed. The Worker says so up front too: its reply to the app's `POST` carries the same `cache` result, so the app can send the zip to another server instead.
 - A bigger save is refused with `target_too_large`, and the reply gives the zip's `size`. laravel-zipstream 5.14 and later then save the zip with PHP, as long as it fits the target.
 
 Downloads have no such limit. Cloudflare can [raise the upload limit](https://developers.cloudflare.com/durable-objects/platform/limits/#outbound-http-request-body-size) on request. A multipart upload, with PHP signing each part, would remove it; it isn't built yet.

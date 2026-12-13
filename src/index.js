@@ -121,7 +121,11 @@ async function create(request, env) {
   const msg = cpuTooHigh(size, list.files.length);
   if (msg) throw new ProtocolError(422, 'too_large', msg);
   await keep(env.TICKETS, id, utf8(JSON.stringify({ list, sizes: sz, size })), TTL_MS);
-  return json({ id, size, sizes: sz }, 201);
+  const reply = { id, size, sizes: sz };
+  // Tell the app now when the cache won't fit, so it can use another server.
+  const skip = list.cache && uploadTooLarge(list.cache, size);
+  if (skip) reply.cache = failed(skip);
+  return json(reply, 201);
 }
 
 // save writes the zip to list.save and replies once it is there. If the app
