@@ -82,7 +82,7 @@ The package's [README](https://github.com/stechstudio/laravel-zipstream#hand-off
 
 The Worker needs every file's size before it can say how big the zip is. When the list leaves a size out, the Worker asks the file's URL for it, six at a time. That's quick for a few files and slow for thousands: 5,000 lookups take over a minute, past the package's 30-second wait, and PHP streams the zip instead.
 
-So send sizes. laravel-zipstream 5.14 and later fill in missing sizes for S3 files with a few bulk listings, and you can set a size yourself when you have it on hand, such as from your database:
+So send sizes. laravel-zipstream 5.14 and later fill in missing sizes for S3 files that share a folder with a few bulk listings, which needs `s3:ListBucket`, and you can set a size yourself when you have it on hand, such as from your database:
 
 ```php
 $zip->add(File::makeFromDisk('s3', $photo->key, $photo->name)->setFilesize($photo->bytes));
