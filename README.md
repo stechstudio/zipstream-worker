@@ -1,0 +1,129 @@
+# zipstream-worker
+
+A Cloudflare Worker that streams zips for [laravel-zipstream](https://github.com/stechstudio/laravel-zipstream). Your Laravel app decides what goes in a zip, hands the download to the Worker, and the PHP worker is free in milliseconds. The Worker builds the zip on the fly from S3, R2 or any URL, with no server to run.
+
+```php
+return Zip::create('photos.zip', $files)->handoff();
+```
+
+It speaks the same hand-off protocol as [zipstream-server](https://github.com/stechstudio/zipstream-server) in service mode, so the package's `service` driver works with either. Use the Worker where you'd rather not run a box, as on Laravel Cloud.
+
+## How it works
+
+1. Laravel signs the zip's file list, with a presigned URL for each file, and POSTs it to the Worker.
+2. The Worker replies with a one-time download ID and the zip's exact size.
+3. Laravel redirects the visitor to `https://<worker>/zips/<id>`.
+4. The Worker streams the zip, reading each file from its URL as it goes. The visitor sees the full size from the start, so the browser shows real progress.
+5. When the download ends, the Worker POSTs a signed callback, and the package fires `ZipHandoffComplete`.
+
+`cache()` and `saveTo()` work too. Laravel presigns a `PUT` URL, so the Worker never holds your cloud credentials.
+
+## Deploy
+
+You need a Cloudflare account on **Workers Paid** ($5 a month). A big zip takes more CPU time than the free plan allows: about 2.4 seconds per GiB.
+
+1. Clone this repo and install:
+
+    ```sh
+    git clone https://github.com/stechstudio/zipstream-worker
+    cd zipstream-worker
+    npm ci
+    ```
+
+2. Log in to Cloudflare, or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`:
+
+    ```sh
+    npx wrangler login
+    ```
+
+3. Deploy:
+
+    ```sh
+    npx wrangler deploy
+    ```
+
+    Wrangler prints the Worker's address, such as `https://zipstream-worker.<your-subdomain>.workers.dev`. To serve it from your own domain, add a [custom domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+
+4. Give each app a key and a secret. The Worker reads them from the `ZIPSTREAM_APPS` secret, a JSON object of key to secret:
+
+    ```sh
+    echo '{"myapp":"'"$(openssl rand -hex 32)"'"}' | npx wrangler secret put ZIPSTREAM_APPS
+    ```
+
+    Keep a copy of each secret for the app's environment. To add an app later, put the whole object again with every app in it.
+
+5. Check it answers:
+
+    ```sh
+    curl https://zipstream-worker.<your-subdomain>.workers.dev/health
+    # {"versions":[1],"build":"worker-1.0.0"}
+    ```
+
+## Set up Laravel
+
+Set these in the app's environment:
+
+```bash
+ZIPSTREAM_HANDOFF_DRIVER=service
+ZIPSTREAM_HANDOFF_URL=https://zipstream-worker.<your-subdomain>.workers.dev
+ZIPSTREAM_HANDOFF_KEY=myapp      # this app's key in ZIPSTREAM_APPS
+ZIPSTREAM_HANDOFF_SECRET=...     # its secret
+```
+
+Then check the whole path:
+
+```sh
+php artisan zipstream:handoff-check
+```
+
+The package's [README](https://github.com/stechstudio/laravel-zipstream#hand-off-downloads-to-zipstream-server) covers the rest: events, fallbacks, and what can't be handed off.
+
+## Send file sizes
+
+The Worker needs every file's size before it can say how big the zip is. When the list leaves a size out, the Worker asks the file's URL for it, six at a time. That's quick for a few files and slow for thousands: 5,000 lookups take over a minute, past the package's 30-second wait, and PHP streams the zip instead.
+
+So send sizes. laravel-zipstream 5.14 and later fill in missing sizes for S3 files with a few bulk listings, and you can set a size yourself when you have it on hand, such as from your database:
+
+```php
+$zip->add(File::makeFromDisk('s3', $photo->key, $photo->name)->setFilesize($photo->bytes));
+```
+
+## Cache and save
+
+- **Save:** the Worker writes the zip to the target and replies once it's there. If the app hangs up first, the upload stops short and nothing is stored.
+- **Cache:** the Worker writes a copy while the visitor downloads. If the cache fails, the download carries on, and the callback reports it.
+
+One difference from zipstream-server: a Worker gets only 30 seconds after its visitor leaves. The Worker gives the cache 15 of those to finish and keeps the rest for the callback. A cache that can't finish in time is dropped, and the callback reports it as failed. So a cache is certain only when the visitor finishes the download.
+
+A target takes one `PUT`, so a cache or save is at most 5 GiB, the most S3 and R2 accept in one upload. laravel-zipstream sets that limit on the targets it signs. A bigger zip isn't cached, though the download goes on, and a bigger save is refused.
+
+## Limits
+
+- **Downloads:** no time limit while the visitor stays connected. When Cloudflare updates its runtime, a download in progress gets 20 minutes to finish before it's cut off. On a slow connection, a very large zip can hit that.
+- **Files per zip:** about 100,000. Each file is one request to its URL, and `limits.subrequests` in `wrangler.jsonc` caps the requests a download can make.
+- **Lists:** a download ID lasts 5 minutes and works once. A `HEAD` request doesn't use it up.
+- **Local files:** the Worker can't read or write local paths. A list that names one is refused with `bad_path`.
+- **Compression:** files are stored as-is. Photos, videos and archives don't compress anyway.
+
+## Cost
+
+Each download costs one Worker request, a few Durable Object requests, and the CPU time to read and checksum the files: about 2.4 seconds per GiB. Workers Paid includes 30 million CPU milliseconds a month, about 12 TB of zips, and charges $0.02 per million after that. Cloudflare doesn't charge for bandwidth. Files in R2 cost nothing to send out either; files in S3 cost S3's usual egress.
+
+## How it's built
+
+- `src/zip.js` writes a store-only zip, with Zip64 for big files and big zips. It predicts the exact size before writing a byte, so the response has a `Content-Length`.
+- Each file is read 512 KiB at a time with a BYOB reader and checksummed with the runtime's native CRC-32. The next few files open ahead of time, so there's no pause between them.
+- A pending list lives in its own Durable Object, keyed by the download ID. Taking it reads and deletes it in one step, so an ID works once even if two requests race. An alarm clears it after 5 minutes.
+- The zip streams through a fan-out to the visitor, the cache and the save target at once. A failed cache drops out without stopping the download.
+
+## Develop
+
+```sh
+npm test
+```
+
+The tests run in the Workers runtime, against a local server that stands in for S3 and the app.
+
+## License
+
+MIT

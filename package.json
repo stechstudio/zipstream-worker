@@ -1,0 +1,21 @@
+{
+  "name": "zipstream-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.3",
+    "vitest": "4.1",
+    "wrangler": "^4.173.1"
+  },
+  "allowScripts": {
+    "workerd@1.20261208.1": true,
+    "esbuild@0.28.2": true,
+    "fsevents": false
+  }
+}

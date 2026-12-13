@@ -1,0 +1,15 @@
+// Deploy with `npx wrangler deploy`. Set CLOUDFLARE_ACCOUNT_ID (or log in with
+// `npx wrangler login`) rather than putting an account id here.
+{
+  "name": "zipstream-worker",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Workers Paid: CPU time per request (a 10 GiB zip needs about 25s) and
+  // one subrequest per file.
+  "limits": { "cpu_ms": 300000, "subrequests": 100000 },
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "TICKETS", "class_name": "Tickets" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tickets"] }]
+}
