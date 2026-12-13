@@ -10,6 +10,9 @@
   // one subrequest per file.
   "limits": { "cpu_ms": 300000, "subrequests": 100000 },
   "observability": { "enabled": true },
+  // For files in S3, run the Worker near the bucket. See "Run it near your
+  // files" in the README.
+  // "placement": { "region": "aws:us-east-1" },
   "durable_objects": { "bindings": [{ "name": "TICKETS", "class_name": "Tickets" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tickets"] }]
 }

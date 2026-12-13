@@ -80,6 +80,36 @@ The package's [README](https://github.com/stechstudio/laravel-zipstream#hand-off
 
 Version 1.0 read every app from one `ZIPSTREAM_APPS` secret, a JSON object of key to secret. That still works, alongside per-app secrets. If both name the same key, the per-app secret wins.
 
+## Run it near your files
+
+By default, Cloudflare runs the Worker in the data center nearest the visitor. If your files are in S3, every file is then a round trip from that data center to the bucket's region. For a zip of many files, those round trips add up.
+
+Tell Cloudflare where the files are, and it runs the Worker in the data center closest to that region instead. Add a placement hint to `wrangler.jsonc`, with your bucket's region, and deploy again:
+
+```jsonc
+"placement": { "region": "aws:us-east-1" },
+```
+
+The zip still reaches the visitor over Cloudflare's network. To check the hint took, look for a `cf-placement` header on a download, such as `cf-placement: remote-IAD`. Its last part names the data center the Worker ran in.
+
+We timed zips of S3 files in `us-east-1`, downloaded from the US Southeast. Each cell is three runs, except where noted:
+
+| Zip | No hint | `aws:us-east-1` | `aws:eu-west-1` (wrong region) |
+|---|---|---|---|
+| 500 files of 4 KB | 11.8 s | 6.0 s | 38.6 s (one run) |
+| 200 files of 1 MB | 9.5 to 12.5 s (a third run took 54.7 s) | 3.8 to 5.5 s | not run |
+
+The hint cost about 0.1 seconds before the first byte. Name the wrong region and every zip gets much slower, so match it to the bucket.
+
+A Worker runs in one place. If your buckets are in more than one region, deploy a Worker for each. Copy `wrangler.jsonc`, change its `name` and `placement`, and pass the copy with `-c`:
+
+```sh
+npx wrangler deploy -c wrangler.ca.jsonc
+npm run add-app myapp -- -c wrangler.ca.jsonc
+```
+
+Each Worker has its own address and its own app secrets, so point each app at the Worker near its files.
+
 ## Send file sizes
 
 The Worker needs every file's size before it can say how big the zip is. When the list leaves a size out, the Worker asks the file's URL for it, six at a time. That's quick for a few files and slow for thousands: 5,000 lookups take over a minute, past the package's 30-second wait, and PHP streams the zip instead.
