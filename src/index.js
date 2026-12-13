@@ -53,6 +53,21 @@ function uploadTooLarge(t, size) {
   return tooLarge(t, size) ?? (size > MAX_UPLOAD ? `zip is ${size} bytes; a Cloudflare Worker can upload at most ${MAX_UPLOAD}` : null);
 }
 
+// Cloudflare stops a download after 300 seconds of CPU (cpu_ms in
+// wrangler.jsonc). Measured: about 2.4 CPU seconds per GiB, plus about 3 ms per
+// file. Refuse a zip that would need over 225 seconds, so the app builds it
+// instead of the visitor getting a cut-off download. One file of about 100 GB
+// fits; each 10,000 files take as much as about 13 GB.
+const CPU_MS_PER_GIB = 2400;
+const CPU_MS_PER_FILE = 3;
+const CPU_BUDGET_MS = 225_000;
+
+// cpuTooHigh says why a zip of size bytes in files files can't finish, or returns null.
+export function cpuTooHigh(size, files) {
+  const ms = (size / 2 ** 30) * CPU_MS_PER_GIB + files * CPU_MS_PER_FILE;
+  return ms > CPU_BUDGET_MS ? `zip is ${size} bytes in ${files} files; a Cloudflare Worker can't build it within its CPU limit` : null;
+}
+
 // openCache starts the cache copy, or says why there won't be one.
 function openCache(t, size) {
   const msg = uploadTooLarge(t, size);
@@ -103,6 +118,8 @@ async function create(request, env) {
   const size = predictSize(entriesFor(list, sz), utf8(list.comment));
   const id = newId();
   if (list.save) return save(list, sz, size, id);
+  const msg = cpuTooHigh(size, list.files.length);
+  if (msg) throw new ProtocolError(422, 'too_large', msg);
   await keep(env.TICKETS, id, utf8(JSON.stringify({ list, sizes: sz, size })), TTL_MS);
   return json({ id, size, sizes: sz }, 201);
 }

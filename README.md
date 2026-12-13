@@ -56,7 +56,7 @@ You need a Cloudflare account on **Workers Paid** ($5 a month). A big zip takes 
 
     ```sh
     curl https://zipstream-worker.<your-subdomain>.workers.dev/health
-    # {"versions":[1],"build":"worker-1.1.1"}
+    # {"versions":[1],"build":"worker-1.2.0"}
     ```
 
 ## Set up Laravel
@@ -139,7 +139,7 @@ Downloads have no such limit. Cloudflare can [raise the upload limit](https://de
 ## Limits
 
 - **Downloads:** no time limit while the visitor stays connected. When Cloudflare updates its runtime, a download in progress gets 20 minutes to finish before it's cut off. On a slow connection, a very large zip can hit that.
-- **Zip size:** about 100 GB. Cloudflare gives each download at most 5 minutes of CPU, and the Worker spends about 2.4 seconds per GiB, so a zip near 120 GiB is cut off partway. Use [zipstream-server](https://github.com/stechstudio/zipstream-server) as a service for bigger zips.
+- **Zip size:** about 100 GB, and less for many files: each 10,000 files use as much CPU as about 13 GB. Cloudflare stops a download after 5 minutes of CPU, so the Worker refuses a bigger zip with `too_large`, and PHP streams it instead. Use [zipstream-server](https://github.com/stechstudio/zipstream-server) as a service for bigger zips.
 - **Lists:** at most 32 MiB, which holds 20,000 to 50,000 files with presigned URLs, depending on how long the URLs are. A bigger list runs a Worker out of memory, so the Worker refuses it with `too_large`, and PHP streams the zip instead.
 - **Stalled files:** a file that sends nothing for 30 seconds fails the zip, and so does one that gets no answer in 30 seconds on each of three tries. The visitor gets a cut-off download, and the callback reports the error.
 - **Download IDs:** an ID lasts 5 minutes and works once. A `HEAD` request doesn't use it up.

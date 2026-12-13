@@ -68,6 +68,25 @@ describe('POST /zips', () => {
     expect(await res.json()).toEqual({ error: 'too_large', message: 'list over 32 MiB' });
   });
 
+  it('refuses a zip too big to finish within the CPU limit', async () => {
+    const res = await post(list({ files: [{ name: 'big.bin', url: src('nowhere'), size: 101e9 }] }));
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toBe('too_large');
+    expect(body.message).toMatch(/^zip is \d+ bytes in 1 files; a Cloudflare Worker can't build it within its CPU limit$/);
+  });
+
+  it('takes a zip just under the CPU limit', async () => {
+    await created(list({ files: [{ name: 'big.bin', url: src('nowhere'), size: 99e9 }] }));
+  });
+
+  it('counts each file toward the CPU limit', async () => {
+    const files = Array.from({ length: 20000 }, (_, i) => ({ name: `f${i}`, url: src('nowhere'), size: 4e6 }));
+    const res = await post(list({ files }));
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toBe('too_large');
+  });
+
   it('refuses local paths', async () => {
     for (const l of [
       list({ files: [{ name: 'a', path: '/etc/passwd' }] }),
